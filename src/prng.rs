@@ -10,9 +10,9 @@ pub(crate) struct KeySchedule {
 impl KeySchedule {
     pub fn derive(key: &WatermarkKey) -> Self {
         Self {
-            placement: blake3::derive_key("blind-watermark v1 block permutation", &key.bytes),
-            whitening: blake3::derive_key("blind-watermark v1 payload whitening", &key.bytes),
-            mac: blake3::derive_key("blind-watermark v1 payload mac", &key.bytes),
+            placement: blake3::derive_key("bwm v1 block permutation", &key.bytes),
+            whitening: blake3::derive_key("bwm v1 payload whitening", &key.bytes),
+            mac: blake3::derive_key("bwm v1 payload mac", &key.bytes),
         }
     }
 }

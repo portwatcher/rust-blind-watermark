@@ -1,9 +1,9 @@
-use blind_watermark::{
+use bwm::{
     embed_text, extract_text, ImageBufferRef, PixelFormat, WatermarkConfig, WatermarkKey,
     WatermarkStrength,
 };
 
-fn main() -> Result<(), blind_watermark::WatermarkError> {
+fn main() -> Result<(), bwm::WatermarkError> {
     let width = 384usize;
     let height = 384usize;
     let stride = width * 3;

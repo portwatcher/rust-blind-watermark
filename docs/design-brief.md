@@ -1,8 +1,8 @@
 ```text
 PROJECT BRIEF FOR CODING AGENT
 
-Repository to evaluate/port:
-https://github.com/guofei9987/blind_watermark
+Reference implementation evaluated during planning:
+Guo Fei's Python image watermarking project.
 
 High-level objective:
 Build a production-ready Rust library for blind image watermarking. The library should accept an image buffer and text, embed a robust blind watermark into the image, and return a watermarked image buffer. It should also support extracting the embedded text from a watermarked image without needing the original image or original text.
@@ -64,13 +64,13 @@ Non-goals:
 - Do not make a stateful class-style API that hides required config.
 
 Recommended crate layout:
-- blind_watermark_core
+- bwm_core
   Pure watermark algorithm over pixel buffers.
-- blind_watermark_image
+- bwm_image
   Optional image decoding/encoding helpers using the Rust image ecosystem.
-- blind_watermark_cli
+- bwm_cli
   Optional CLI for manual testing.
-- blind_watermark_ffi
+- bwm_ffi
   Optional future C/Python/Node/WASM bindings.
 
 Preferred initial implementation can be a single crate with modules:
@@ -355,9 +355,9 @@ CLI should be separate from core API and should not drive architecture.
 
 Migration strategy from Python:
 1. Read the Python files:
-   - blind_watermark/blind_watermark.py
-   - blind_watermark/bwm_core.py
-   - blind_watermark/pool.py
+   - main watermark API module
+   - core transform module
+   - worker/pool module
 2. Reproduce the current algorithm in Rust for a minimal round trip.
 3. Create test vectors using Python if needed:
    - fixed image

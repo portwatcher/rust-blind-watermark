@@ -1,0 +1,168 @@
+name: Publish Crate
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - Cargo.toml
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  detect_version_change:
+    name: Detect Cargo version change
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.detect.outputs.should_publish }}
+      crate_name: ${{ steps.detect.outputs.crate_name }}
+      version: ${{ steps.detect.outputs.version }}
+      reason: ${{ steps.detect.outputs.reason }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect version change
+        id: detect
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import subprocess
+          import tomllib
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          def package_metadata(data: bytes) -> tuple[str, str]:
+              package = tomllib.loads(data.decode("utf-8"))["package"]
+              return package["name"], package["version"]
+
+          crate_name, version = package_metadata(Path("Cargo.toml").read_bytes())
+          before_sha = os.environ.get("BEFORE_SHA", "")
+          event_name = os.environ.get("EVENT_NAME", "")
+          null_sha = "0" * 40
+          previous_version = None
+
+          if event_name == "workflow_dispatch":
+              version_changed = True
+              reason = "manual dispatch"
+          elif before_sha and before_sha != null_sha:
+              try:
+                  previous = subprocess.check_output(
+                      ["git", "show", f"{before_sha}:Cargo.toml"],
+                      stderr=subprocess.DEVNULL,
+                  )
+                  _, previous_version = package_metadata(previous)
+                  version_changed = previous_version != version
+                  reason = (
+                      f"version changed from {previous_version} to {version}"
+                      if version_changed
+                      else f"version stayed at {version}"
+                  )
+              except subprocess.CalledProcessError:
+                  version_changed = True
+                  reason = "previous Cargo.toml was not available"
+          else:
+              version_changed = True
+              reason = "initial push or unavailable before SHA"
+
+          request = urllib.request.Request(
+              f"https://crates.io/api/v1/crates/{crate_name}/{version}",
+              headers={"User-Agent": "bwm-github-actions-publish"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  already_published = response.status == 200
+          except urllib.error.HTTPError as error:
+              already_published = error.code == 200
+          except Exception:
+              already_published = False
+
+          should_publish = version_changed and not already_published
+          if already_published:
+              reason = f"{crate_name} {version} is already published"
+
+          print(f"crate_name={crate_name}")
+          print(f"version={version}")
+          print(f"should_publish={str(should_publish).lower()}")
+          print(f"reason={reason}")
+          PY
+
+      - name: Report decision
+        run: |
+          echo "crate: ${{ steps.detect.outputs.crate_name }}"
+          echo "version: ${{ steps.detect.outputs.version }}"
+          echo "should_publish: ${{ steps.detect.outputs.should_publish }}"
+          echo "reason: ${{ steps.detect.outputs.reason }}"
+
+  verify:
+    name: Verify publish candidate
+    needs: detect_version_change
+    if: needs.detect_version_change.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install stable Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all-targets --locked
+
+      - name: Check crate package
+        run: cargo package --locked
+
+  publish:
+    name: Publish crate to crates.io
+    needs:
+      - detect_version_change
+      - verify
+    if: needs.detect_version_change.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install stable Rust
+        run: |
+          rustup update stable
+          rustup default stable
+
+      - name: Authenticate with crates.io Trusted Publishing
+        id: crates_io_auth
+        continue-on-error: true
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_io_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
+            echo "Configure crates.io Trusted Publishing or add CARGO_REGISTRY_TOKEN."
+            exit 1
+          fi
+          cargo publish --locked

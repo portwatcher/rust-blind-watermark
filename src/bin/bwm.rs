@@ -1,6 +1,6 @@
 use std::{env, fs::File, io::BufWriter, path::PathBuf, process};
 
-use blind_watermark::{
+use bwm::{
     capacity, embed_text, extract_text, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile,
     ThreadConfig, WatermarkConfig, WatermarkKey, WatermarkStrength,
 };
@@ -116,7 +116,7 @@ fn extract_from_rgb_with_orientation_fallback(
 fn extract_from_rgb(
     image: &RgbImage,
     config: &WatermarkConfig,
-) -> Result<String, blind_watermark::WatermarkError> {
+) -> Result<String, bwm::WatermarkError> {
     let (width, height) = image.dimensions();
     let image_ref = ImageBufferRef::new(
         image.as_raw(),

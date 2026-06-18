@@ -1,25 +1,19 @@
-# blind-watermark
+# bwm
 
-`blind-watermark` is a Rust library for embedding and extracting a blind text or byte payload from raw RGB8/RGBA8 image buffers.
+`bwm` is a Rust library for embedding and extracting a blind text or byte payload from raw RGB8/RGBA8 image buffers.
 
 ## Quick Start
 
-This package has not been published to crates.io yet. The intended crates.io install command is:
+Add the crate from crates.io:
 
 ```sh
-cargo add blind-watermark
+cargo add bwm
 ```
 
-Until this package is published, install it from GitHub:
-
-```sh
-cargo add --git https://github.com/portwatcher/rust-blind-watermark
-```
-
-In Rust code, import it as `blind_watermark`:
+In Rust code, import it as `bwm`:
 
 ```rust
-use blind_watermark::{
+use bwm::{
     embed_text, extract_text, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile,
     ThreadConfig, WatermarkConfig, WatermarkKey, WatermarkStrength,
 };
@@ -48,10 +42,8 @@ let input = ImageBufferRef {
 let watermarked = embed_text(input, "hello watermark", &config)?;
 let recovered = extract_text(watermarked.as_ref(), &config)?;
 assert_eq!(recovered, "hello watermark");
-# Ok::<(), blind_watermark::WatermarkError>(())
+# Ok::<(), bwm::WatermarkError>(())
 ```
-
-Note: `cargo add blind-watermark` currently resolves to the unrelated `blind_watermark` crate on crates.io. Use the GitHub dependency above until this package is published under an available crates.io name.
 
 Blind means extraction requires only the watermarked image buffer and the same key/config. It does not require the original image, original text, or caller-provided watermark length.
 

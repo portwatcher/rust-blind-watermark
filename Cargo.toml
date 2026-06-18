@@ -1,16 +1,16 @@
 [package]
-name = "blind-watermark"
+name = "bwm"
 version = "0.1.0"
 edition = "2021"
-description = "Blind image watermarking over borrowed RGB/RGBA buffers"
+description = "Image watermarking over borrowed RGB/RGBA buffers"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/portwatcher/rust-blind-watermark"
+documentation = "https://docs.rs/bwm"
 readme = "README.md"
-keywords = ["watermark", "image", "blind-watermark", "steganography"]
+keywords = ["watermark", "image", "steganography"]
 categories = ["multimedia::images", "encoding"]
 
 [lib]
-name = "blind_watermark"
+name = "bwm"
 path = "src/lib.rs"
 
 [dependencies]

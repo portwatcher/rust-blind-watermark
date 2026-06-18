@@ -167,14 +167,46 @@ jobs:
           rustup update stable
           rustup default stable
 
+      - name: Read crate metadata
+        id: crate
+        run: |
+          python3 <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          from pathlib import Path
+
+          package = tomllib.loads(Path("Cargo.toml").read_text())["package"]
+          print(f"name={package['name']}")
+          print(f"version={package['version']}")
+          PY
+
+      - name: Check if crate version is already published
+        id: crates_io
+        env:
+          CRATE_NAME: ${{ steps.crate.outputs.name }}
+          VERSION: ${{ steps.crate.outputs.version }}
+        run: |
+          status="$(
+            curl -sS -o /tmp/crate-version.json -w "%{http_code}" \
+              -H "User-Agent: bwm-github-actions-release" \
+              "https://crates.io/api/v1/crates/${CRATE_NAME}/${VERSION}" || true
+          )"
+          if [ "${status}" = "200" ]; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "${CRATE_NAME} ${VERSION} is already published; skipping cargo publish."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate with crates.io Trusted Publishing
-        id: crates-io-auth
+        id: crates_io_auth
+        if: steps.crates_io.outputs.already_published != 'true'
         continue-on-error: true
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish crate
+        if: steps.crates_io.outputs.already_published != 'true'
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_io_auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
             echo "Configure crates.io Trusted Publishing or add a fresh CARGO_REGISTRY_TOKEN secret."

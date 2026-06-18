@@ -1,4 +1,4 @@
-use blind_watermark::{
+use bwm::{
     capacity, embed_payload, embed_text, extract_payload, extract_text, ColorMode, ImageBufferRef,
     PixelFormat, RobustnessProfile, ThreadConfig, WatermarkConfig, WatermarkError, WatermarkKey,
     WatermarkStrength,
