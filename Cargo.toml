@@ -1,0 +1,19 @@
+[package]
+name = "blind-watermark"
+version = "0.1.0"
+edition = "2021"
+description = "Blind image watermarking over borrowed RGB/RGBA buffers"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/portwatcher/rust-blind-watermark"
+readme = "README.md"
+keywords = ["watermark", "image", "blind-watermark", "steganography"]
+categories = ["multimedia::images", "encoding"]
+
+[lib]
+name = "blind_watermark"
+path = "src/lib.rs"
+
+[dependencies]
+blake3 = "1.5"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+thiserror = "1.0"

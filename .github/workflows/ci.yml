@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Format, lint, and test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run full test suite
+        run: cargo test --all-targets --locked
+
+      - name: Run JPEG robustness test explicitly
+        run: cargo test --test jpeg_cli --locked -- --nocapture
+
+      - name: Upload JPEG test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-robustness-artifacts
+          path: tests/artifacts/
+          if-no-files-found: ignore
