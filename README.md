@@ -2,11 +2,21 @@
 
 `blind-watermark` is a Rust library for embedding and extracting a blind text or byte payload from raw RGB8/RGBA8 image buffers.
 
-Blind means extraction requires only the watermarked image buffer and the same key/config. It does not require the original image, original text, or caller-provided watermark length.
+## Quick Start
 
-This crate is an initial v0.1 core implementation. It uses a deterministic key-derived block permutation, a self-describing authenticated payload frame, luma-only Haar + DCT coefficient-pair embedding, and repeated-bit recovery. It does not claim arbitrary edit-proof behavior.
+This package has not been published to crates.io yet. The intended crates.io install command is:
 
-## Example
+```sh
+cargo add blind-watermark
+```
+
+Until this package is published, install it from GitHub:
+
+```sh
+cargo add --git https://github.com/portwatcher/rust-blind-watermark
+```
+
+In Rust code, import it as `blind_watermark`:
 
 ```rust
 use blind_watermark::{
@@ -40,6 +50,12 @@ let recovered = extract_text(watermarked.as_ref(), &config)?;
 assert_eq!(recovered, "hello watermark");
 # Ok::<(), blind_watermark::WatermarkError>(())
 ```
+
+Note: `cargo add blind-watermark` currently resolves to the unrelated `blind_watermark` crate on crates.io. Use the GitHub dependency above until this package is published under an available crates.io name.
+
+Blind means extraction requires only the watermarked image buffer and the same key/config. It does not require the original image, original text, or caller-provided watermark length.
+
+This crate is an initial v0.1 core implementation. It uses a deterministic key-derived block permutation, a self-describing authenticated payload frame, luma-only Haar + DCT coefficient-pair embedding, and repeated-bit recovery. It does not claim arbitrary edit-proof behavior.
 
 ## API Surface
 
