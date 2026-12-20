@@ -4,7 +4,10 @@ pub fn extract_text(
     image: ImageBufferRef<'_>,
     config: &WatermarkConfig,
 ) -> Result<String, WatermarkError> {
-    let decoded = extract_payload_inner(image, config)?;
+    decoded_text(extract_payload_inner(image, config)?)
+}
+
+pub(crate) fn decoded_text(decoded: payload::DecodedPayload) -> Result<String, WatermarkError> {
     if decoded.kind != payload::TYPE_TEXT_UTF8 {
         return Err(WatermarkError::DecodeError(
             "watermark payload is not UTF-8 text".to_string(),

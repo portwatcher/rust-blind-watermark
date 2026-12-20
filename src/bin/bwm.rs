@@ -1,8 +1,8 @@
-use std::{env, fs::File, io::BufWriter, path::PathBuf, process};
+use std::{env, fs, path::PathBuf, process};
 
 use bwm::{
-    capacity, embed_text, extract_text, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile,
-    ThreadConfig, WatermarkConfig, WatermarkKey, WatermarkStrength,
+    resilient, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile, ThreadConfig,
+    WatermarkConfig, WatermarkKey, WatermarkStrength,
 };
 use image::{codecs::jpeg::JpegEncoder, imageops, ImageReader, RgbImage};
 
@@ -17,6 +17,11 @@ fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let command = args.next().ok_or_else(usage)?;
     let options = Options::parse(args.collect())?;
+    let capacity = if options.resilient {
+        resilient::capacity
+    } else {
+        bwm::capacity
+    };
 
     match command.as_str() {
         "embed" => {
@@ -32,13 +37,7 @@ fn run() -> Result<(), String> {
                 .ok_or_else(|| "--text is required".to_string())?;
 
             let image = load_rgb8(&input)?;
-            let image_ref = ImageBufferRef::new(
-                image.data.as_raw(),
-                image.width,
-                image.height,
-                (image.width as usize) * 3,
-                PixelFormat::Rgb8,
-            );
+            let image_ref = rgb_ref(&image);
             let info = capacity(image_ref, &config).map_err(|err| err.to_string())?;
             if text.len() > info.max_payload_bytes {
                 return Err(format!(
@@ -48,15 +47,33 @@ fn run() -> Result<(), String> {
                 ));
             }
 
-            let watermarked =
-                embed_text(image_ref, &text, &config).map_err(|err| err.to_string())?;
-            save_rgb8_jpeg(
-                &output,
-                watermarked.width,
-                watermarked.height,
-                &watermarked.data,
-                options.quality,
-            )?;
+            let embed = if options.resilient {
+                resilient::embed_text
+            } else {
+                bwm::embed_text
+            };
+            let marked = embed(image_ref, &text, &config).map_err(|err| err.to_string())?;
+            let mut jpeg = Vec::new();
+            JpegEncoder::new_with_quality(&mut jpeg, options.quality)
+                .encode(
+                    &marked.data,
+                    marked.width,
+                    marked.height,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .map_err(|err| format!("failed to encode {}: {err}", output.display()))?;
+            if options.resilient {
+                let decoded = image::load_from_memory(&jpeg)
+                    .map_err(|err| err.to_string())?
+                    .into_rgb8();
+                if resilient::extract_text(rgb_ref(&decoded), &config).as_deref()
+                    != Ok(text.as_str())
+                {
+                    return Err("JPEG read-back failed. Try a higher quality or strength.".into());
+                }
+            }
+            fs::write(&output, jpeg)
+                .map_err(|err| format!("failed to write {}: {err}", output.display()))?;
         }
         "extract" => {
             let config = options.config()?;
@@ -64,7 +81,8 @@ fn run() -> Result<(), String> {
                 .input
                 .ok_or_else(|| "--input is required".to_string())?;
             let image = load_rgb8(&input)?;
-            let text = extract_from_rgb_with_orientation_fallback(&image.data, &config)?;
+            let text =
+                extract_from_rgb_with_orientation_fallback(&image, &config, options.resilient)?;
             print!("{text}");
         }
         "capacity" => {
@@ -73,14 +91,7 @@ fn run() -> Result<(), String> {
                 .input
                 .ok_or_else(|| "--input is required".to_string())?;
             let image = load_rgb8(&input)?;
-            let image_ref = ImageBufferRef::new(
-                image.data.as_raw(),
-                image.width,
-                image.height,
-                (image.width as usize) * 3,
-                PixelFormat::Rgb8,
-            );
-            let info = capacity(image_ref, &config).map_err(|err| err.to_string())?;
+            let info = capacity(rgb_ref(&image), &config).map_err(|err| err.to_string())?;
             println!("tiles: {}", info.tile_count);
             println!("repetition_factor: {}", info.repetition_factor);
             println!("max_payload_bytes: {}", info.max_payload_bytes);
@@ -94,38 +105,37 @@ fn run() -> Result<(), String> {
 fn extract_from_rgb_with_orientation_fallback(
     image: &RgbImage,
     config: &WatermarkConfig,
+    resilient_mode: bool,
 ) -> Result<String, String> {
-    if let Ok(text) = extract_from_rgb(image, config) {
+    let extract = if resilient_mode {
+        resilient::extract_text
+    } else {
+        bwm::extract_text
+    };
+    if let Ok(text) = extract(rgb_ref(image), config) {
         return Ok(text);
     }
 
-    let rotated_180 = imageops::rotate180(image);
-    if let Ok(text) = extract_from_rgb(&rotated_180, config) {
+    if let Ok(text) = extract(rgb_ref(&imageops::rotate180(image)), config) {
         return Ok(text);
     }
 
-    let rotated_90 = imageops::rotate90(image);
-    if let Ok(text) = extract_from_rgb(&rotated_90, config) {
+    if let Ok(text) = extract(rgb_ref(&imageops::rotate90(image)), config) {
         return Ok(text);
     }
 
-    let rotated_270 = imageops::rotate270(image);
-    extract_from_rgb(&rotated_270, config).map_err(|err| err.to_string())
+    extract(rgb_ref(&imageops::rotate270(image)), config).map_err(|err| err.to_string())
 }
 
-fn extract_from_rgb(
-    image: &RgbImage,
-    config: &WatermarkConfig,
-) -> Result<String, bwm::WatermarkError> {
+fn rgb_ref(image: &RgbImage) -> ImageBufferRef<'_> {
     let (width, height) = image.dimensions();
-    let image_ref = ImageBufferRef::new(
+    ImageBufferRef::new(
         image.as_raw(),
         width,
         height,
         (width as usize) * 3,
         PixelFormat::Rgb8,
-    );
-    extract_text(image_ref, config)
+    )
 }
 
 #[derive(Debug)]
@@ -136,6 +146,7 @@ struct Options {
     text: Option<String>,
     strength: WatermarkStrength,
     robustness: RobustnessProfile,
+    resilient: bool,
     quality: u8,
 }
 
@@ -148,12 +159,14 @@ impl Options {
             text: None,
             strength: WatermarkStrength::High,
             robustness: RobustnessProfile::Robust,
+            resilient: false,
             quality: 100,
         };
 
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--resilient" => options.resilient = true,
                 "--input" => options.input = Some(next_path(&mut args, "--input")?),
                 "--output" => options.output = Some(next_path(&mut args, "--output")?),
                 "--key" => {
@@ -199,41 +212,12 @@ impl Options {
     }
 }
 
-#[derive(Debug)]
-struct LoadedRgb {
-    data: image::RgbImage,
-    width: u32,
-    height: u32,
-}
-
-fn load_rgb8(path: &PathBuf) -> Result<LoadedRgb, String> {
-    let image = ImageReader::open(path)
+fn load_rgb8(path: &PathBuf) -> Result<RgbImage, String> {
+    Ok(ImageReader::open(path)
         .map_err(|err| format!("failed to open {}: {err}", path.display()))?
         .decode()
         .map_err(|err| format!("failed to decode {}: {err}", path.display()))?
-        .to_rgb8();
-    let (width, height) = image.dimensions();
-    Ok(LoadedRgb {
-        data: image,
-        width,
-        height,
-    })
-}
-
-fn save_rgb8_jpeg(
-    path: &PathBuf,
-    width: u32,
-    height: u32,
-    data: &[u8],
-    quality: u8,
-) -> Result<(), String> {
-    let file =
-        File::create(path).map_err(|err| format!("failed to create {}: {err}", path.display()))?;
-    let mut writer = BufWriter::new(file);
-    let mut encoder = JpegEncoder::new_with_quality(&mut writer, quality);
-    encoder
-        .encode(data, width, height, image::ExtendedColorType::Rgb8)
-        .map_err(|err| format!("failed to encode {}: {err}", path.display()))
+        .into_rgb8())
 }
 
 fn next_value(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
@@ -267,6 +251,7 @@ fn usage() -> String {
     "usage:
   bwm embed --key <64-hex> --text <text> --input <in.jpg> --output <out.jpg> [--quality 100]
   bwm extract --key <64-hex> --input <watermarked.jpg>
-  bwm capacity --key <64-hex> --input <in.jpg>"
+  bwm capacity --key <64-hex> --input <in.jpg>
+  All commands accept [--resilient] [--robustness fast|balanced|robust] [--strength low|medium|high]"
         .to_string()
 }

@@ -10,6 +10,7 @@ mod extract;
 mod haar;
 mod payload;
 mod prng;
+pub mod resilient;
 
 pub use config::{
     CapacityInfo, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile, ThreadConfig,

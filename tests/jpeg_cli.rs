@@ -22,6 +22,86 @@ fn bwm() -> PathBuf {
 }
 
 #[test]
+fn resilient_cli_checks_saved_pixels_and_handles_legacy_jpeg() {
+    let root = repo_path("tests/artifacts");
+    fs::create_dir_all(&root).unwrap();
+    let input = repo_path("tests/fixtures/test.jpg");
+    let marked = root.join("resilient.jpg");
+    let extracted = |file: &Path| {
+        let output = Command::new(bwm())
+            .args([
+                "extract",
+                "--resilient",
+                "--key",
+                KEY_HEX,
+                "--robustness",
+                "balanced",
+                "--input",
+            ])
+            .arg(file)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, TEXT.as_bytes());
+    };
+    for resilient in [true, false] {
+        let mut command = Command::new(bwm());
+        command.args([
+            "embed",
+            "--key",
+            KEY_HEX,
+            "--text",
+            TEXT,
+            "--robustness",
+            "balanced",
+        ]);
+        if resilient {
+            command.arg("--resilient");
+        }
+        let ok = command
+            .arg("--input")
+            .arg(&input)
+            .arg("--output")
+            .arg(&marked)
+            .args(["--quality", "95"])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        extracted(&marked);
+    }
+
+    let blank = root.join("blank.jpg");
+    RgbImage::from_pixel(384, 384, Rgb([128; 3]))
+        .save(&blank)
+        .unwrap();
+    let before = fs::read(&marked).unwrap();
+    let failed = Command::new(bwm())
+        .args([
+            "embed",
+            "--resilient",
+            "--key",
+            KEY_HEX,
+            "--text",
+            TEXT,
+            "--quality",
+            "1",
+            "--input",
+        ])
+        .arg(&blank)
+        .arg("--output")
+        .arg(&marked)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("read-back failed"));
+    assert_eq!(fs::read(&marked).unwrap(), before);
+}
+
+#[test]
 fn binary_embeds_edits_and_extracts_fixture_jpeg() {
     let artifacts = repo_path("tests/artifacts");
     fs::create_dir_all(&artifacts).expect("create artifact dir");
