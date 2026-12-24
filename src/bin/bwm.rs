@@ -1,8 +1,9 @@
 use std::{env, fs, path::PathBuf, process};
 
 use bwm::{
-    resilient, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile, ThreadConfig,
-    WatermarkConfig, WatermarkKey, WatermarkStrength,
+    geometric, resilient, CapacityInfo, ColorMode, ImageBufferRef, PixelFormat, RobustnessProfile,
+    ThreadConfig, WatermarkConfig, WatermarkError, WatermarkKey, WatermarkStrength,
+    WatermarkedImage,
 };
 use image::{codecs::jpeg::JpegEncoder, imageops, ImageReader, RgbImage};
 
@@ -17,11 +18,7 @@ fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let command = args.next().ok_or_else(usage)?;
     let options = Options::parse(args.collect())?;
-    let capacity = if options.resilient {
-        resilient::capacity
-    } else {
-        bwm::capacity
-    };
+    let format = options.format;
 
     match command.as_str() {
         "embed" => {
@@ -38,21 +35,20 @@ fn run() -> Result<(), String> {
 
             let image = load_rgb8(&input)?;
             let image_ref = rgb_ref(&image);
-            let info = capacity(image_ref, &config).map_err(|err| err.to_string())?;
-            if text.len() > info.max_payload_bytes {
+            let available = match format.capacity(image_ref, &config) {
+                Some(info) => info.map_err(|err| err.to_string())?.max_payload_bytes,
+                None => geometric::MAX_PAYLOAD,
+            };
+            if text.len() > available {
                 return Err(format!(
-                    "payload is {} bytes, but robust capacity is {} bytes",
+                    "payload is {} bytes, but robust capacity is {available} bytes",
                     text.len(),
-                    info.max_payload_bytes
                 ));
             }
 
-            let embed = if options.resilient {
-                resilient::embed_text
-            } else {
-                bwm::embed_text
-            };
-            let marked = embed(image_ref, &text, &config).map_err(|err| err.to_string())?;
+            let marked = format
+                .embed(image_ref, &text, &config)
+                .map_err(|err| err.to_string())?;
             let mut jpeg = Vec::new();
             JpegEncoder::new_with_quality(&mut jpeg, options.quality)
                 .encode(
@@ -62,13 +58,11 @@ fn run() -> Result<(), String> {
                     image::ExtendedColorType::Rgb8,
                 )
                 .map_err(|err| format!("failed to encode {}: {err}", output.display()))?;
-            if options.resilient {
+            if format != Format::Standard {
                 let decoded = image::load_from_memory(&jpeg)
                     .map_err(|err| err.to_string())?
                     .into_rgb8();
-                if resilient::extract_text(rgb_ref(&decoded), &config).as_deref()
-                    != Ok(text.as_str())
-                {
+                if format.extract(rgb_ref(&decoded), &config).as_deref() != Ok(text.as_str()) {
                     return Err("JPEG read-back failed. Try a higher quality or strength.".into());
                 }
             }
@@ -81,8 +75,7 @@ fn run() -> Result<(), String> {
                 .input
                 .ok_or_else(|| "--input is required".to_string())?;
             let image = load_rgb8(&input)?;
-            let text =
-                extract_from_rgb_with_orientation_fallback(&image, &config, options.resilient)?;
+            let text = extract_with_orientation_fallback(&image, &config, format)?;
             print!("{text}");
         }
         "capacity" => {
@@ -91,7 +84,11 @@ fn run() -> Result<(), String> {
                 .input
                 .ok_or_else(|| "--input is required".to_string())?;
             let image = load_rgb8(&input)?;
-            let info = capacity(rgb_ref(&image), &config).map_err(|err| err.to_string())?;
+            let Some(info) = format.capacity(rgb_ref(&image), &config) else {
+                println!("max_payload_bytes: {}", geometric::MAX_PAYLOAD);
+                return Ok(());
+            };
+            let info = info.map_err(|err| err.to_string())?;
             println!("tiles: {}", info.tile_count);
             println!("repetition_factor: {}", info.repetition_factor);
             println!("max_payload_bytes: {}", info.max_payload_bytes);
@@ -102,29 +99,76 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-fn extract_from_rgb_with_orientation_fallback(
+/// Watermark formats. A reader must use the format of the writer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Format {
+    Standard,
+    Resilient,
+    Geometric,
+}
+
+impl Format {
+    /// Capacity that depends on the image. The geometric format has none.
+    fn capacity(
+        self,
+        image: ImageBufferRef<'_>,
+        config: &WatermarkConfig,
+    ) -> Option<Result<CapacityInfo, WatermarkError>> {
+        match self {
+            Self::Standard => Some(bwm::capacity(image, config)),
+            Self::Resilient => Some(resilient::capacity(image, config)),
+            Self::Geometric => None,
+        }
+    }
+
+    fn embed(
+        self,
+        image: ImageBufferRef<'_>,
+        text: &str,
+        config: &WatermarkConfig,
+    ) -> Result<WatermarkedImage, WatermarkError> {
+        match self {
+            Self::Standard => bwm::embed_text(image, text, config),
+            Self::Resilient => resilient::embed_text(image, text, config),
+            Self::Geometric => geometric::embed_text(image, text, config),
+        }
+    }
+
+    fn extract(
+        self,
+        image: ImageBufferRef<'_>,
+        config: &WatermarkConfig,
+    ) -> Result<String, WatermarkError> {
+        match self {
+            Self::Standard => bwm::extract_text(image, config),
+            Self::Resilient => resilient::extract_text(image, config),
+            Self::Geometric => geometric::extract_text(image, config),
+        }
+    }
+}
+
+fn extract_with_orientation_fallback(
     image: &RgbImage,
     config: &WatermarkConfig,
-    resilient_mode: bool,
+    format: Format,
 ) -> Result<String, String> {
-    let extract = if resilient_mode {
-        resilient::extract_text
-    } else {
-        bwm::extract_text
-    };
-    if let Ok(text) = extract(rgb_ref(image), config) {
+    let first = format.extract(rgb_ref(image), config);
+    // The geometric reader finds every rotation itself.
+    if first.is_ok() || format == Format::Geometric {
+        return first.map_err(|err| err.to_string());
+    }
+
+    if let Ok(text) = format.extract(rgb_ref(&imageops::rotate180(image)), config) {
         return Ok(text);
     }
 
-    if let Ok(text) = extract(rgb_ref(&imageops::rotate180(image)), config) {
+    if let Ok(text) = format.extract(rgb_ref(&imageops::rotate90(image)), config) {
         return Ok(text);
     }
 
-    if let Ok(text) = extract(rgb_ref(&imageops::rotate90(image)), config) {
-        return Ok(text);
-    }
-
-    extract(rgb_ref(&imageops::rotate270(image)), config).map_err(|err| err.to_string())
+    format
+        .extract(rgb_ref(&imageops::rotate270(image)), config)
+        .map_err(|err| err.to_string())
 }
 
 fn rgb_ref(image: &RgbImage) -> ImageBufferRef<'_> {
@@ -146,7 +190,7 @@ struct Options {
     text: Option<String>,
     strength: WatermarkStrength,
     robustness: RobustnessProfile,
-    resilient: bool,
+    format: Format,
     quality: u8,
 }
 
@@ -159,14 +203,15 @@ impl Options {
             text: None,
             strength: WatermarkStrength::High,
             robustness: RobustnessProfile::Robust,
-            resilient: false,
+            format: Format::Standard,
             quality: 100,
         };
 
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--resilient" => options.resilient = true,
+                "--resilient" => options.format = Format::Resilient,
+                "--geometric" => options.format = Format::Geometric,
                 "--input" => options.input = Some(next_path(&mut args, "--input")?),
                 "--output" => options.output = Some(next_path(&mut args, "--output")?),
                 "--key" => {
@@ -252,6 +297,6 @@ fn usage() -> String {
   bwm embed --key <64-hex> --text <text> --input <in.jpg> --output <out.jpg> [--quality 100]
   bwm extract --key <64-hex> --input <watermarked.jpg>
   bwm capacity --key <64-hex> --input <in.jpg>
-  All commands accept [--resilient] [--robustness fast|balanced|robust] [--strength low|medium|high]"
+  All commands accept [--resilient|--geometric] [--robustness fast|balanced|robust] [--strength low|medium|high]"
         .to_string()
 }

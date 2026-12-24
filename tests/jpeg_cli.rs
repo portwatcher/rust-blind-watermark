@@ -102,6 +102,37 @@ fn resilient_cli_checks_saved_pixels_and_handles_legacy_jpeg() {
 }
 
 #[test]
+fn geometric_cli_reads_a_cropped_and_mirrored_jpeg() {
+    let root = repo_path("tests/artifacts");
+    fs::create_dir_all(&root).unwrap();
+    let (marked, edited) = (root.join("geometric.jpg"), root.join("geometric-edit.jpg"));
+    let run = |command: &str, extra: &[&str], files: &[(&str, &Path)]| {
+        let mut process = Command::new(bwm());
+        process
+            .args([command, "--geometric", "--key", KEY_HEX])
+            .args(extra);
+        for (name, path) in files {
+            process.arg(name).arg(path);
+        }
+        process.output().unwrap()
+    };
+    let input = repo_path("tests/fixtures/test.jpg");
+    let files = [("--input", &*input), ("--output", &*marked)];
+    let options = ["--text", "order-000042", "--quality", "90"];
+    assert!(run("embed", &options, &files).status.success());
+
+    let image = image::open(&marked).unwrap();
+    let part = image.crop_imm(231, 97, 1300, 640).fliph();
+    part.into_rgb8().save(&edited).unwrap();
+    let read = run("extract", &[], &[("--input", &edited)]);
+    assert!(read.status.success());
+    assert_eq!(read.stdout, b"order-000042");
+
+    let long = ["--text", "this text has more than 24 bytes"];
+    assert!(!run("embed", &long, &files).status.success());
+}
+
+#[test]
 fn binary_embeds_edits_and_extracts_fixture_jpeg() {
     let artifacts = repo_path("tests/artifacts");
     fs::create_dir_all(&artifacts).expect("create artifact dir");

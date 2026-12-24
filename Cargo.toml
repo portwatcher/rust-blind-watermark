@@ -1,6 +1,6 @@
 [package]
 name = "bwm"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Image watermarking over borrowed RGB/RGBA buffers"
 license = "MIT OR Apache-2.0"
@@ -17,3 +17,7 @@ path = "src/lib.rs"
 blake3 = "1.5"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 thiserror = "1.0"
+
+# The signal transforms are too slow for the tests without optimization.
+[profile.test]
+opt-level = 3

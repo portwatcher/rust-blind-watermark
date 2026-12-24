@@ -47,7 +47,30 @@ assert_eq!(recovered, "hello watermark");
 
 Blind means extraction requires only the watermarked image buffer and the same key/config. It does not require the original image, original text, or caller-provided watermark length.
 
-The top-level API uses the original Haar and DCT carrier. For short identifiers that must survive local edits and full-frame resizing, this source tree also provides an opt-in `resilient` module. It does not require a model at runtime.
+The top-level API uses the original Haar and DCT carrier. For short identifiers that must survive local edits and full-frame resizing, the crate also has an opt-in `resilient` module. The opt-in `geometric` module also survives crops, rotations, mirroring and perspective. Neither module requires a model at runtime.
+
+## Geometric mode
+
+Use this mode to trace copies that people crop, rotate, resize, photograph as a screenshot or upload again. It stores 1 to 24 bytes. Use an opaque identifier of 12 bytes or less, and look up the details on your server.
+
+```rust
+use bwm::{geometric, ImageBufferRef, PixelFormat, WatermarkConfig, WatermarkKey};
+
+let pixels = vec![128; 640 * 480 * 3];
+let image = ImageBufferRef::new(&pixels, 640, 480, 640 * 3, PixelFormat::Rgb8);
+let config = WatermarkConfig::new(WatermarkKey::from_bytes([7; 32])); // Test key only
+let marked = geometric::embed_payload(image, b"order-000042", &config)?;
+assert_eq!(geometric::extract_payload(marked.as_ref(), &config)?, b"order-000042");
+# Ok::<(), bwm::WatermarkError>(())
+```
+
+- Both dimensions must be at least 192 pixels. Use at least 320 pixels for reliable recovery. The ratio between the sides can be at most 10:1. Split longer strips and mark each part.
+- The reader needs only the key. It finds crops, rotations, mirroring, scale and moderate perspective itself.
+- `strength` sets the trade-off between quality and recovery. Medium gives a PSNR of approximately 47 dB. `robustness` has no effect.
+- The writer reads its output back and returns `DecodeError` if the exact identifier is not there. Check the final file too if you encode it with a lossy format.
+- The three formats are not compatible. If you change the format, let your reader try the new format first and the old format second.
+
+[The implementation report](docs/implementation-report.md#geometric-carrier) contains the method and the measured limits.
 
 ## Resilient mode
 
@@ -106,9 +129,9 @@ cargo run --bin bwm -- extract \
   --input tests/artifacts/test-watermarked.jpg
 ```
 
-Pass `--resilient` to `embed`, `extract` and `capacity` to select the new mode. The CLI defaults to `--strength high --robustness robust`. The library constructor defaults to medium strength and the balanced profile.
+Pass `--resilient` or `--geometric` to `embed`, `extract` and `capacity` to select another mode. The CLI defaults to `--strength high --robustness robust`. The library constructor defaults to medium strength and the balanced profile.
 
-`bwm extract` tries the original image orientation plus 180, 90, and 270 degree rotations. It does not perform arbitrary crop resynchronization.
+`bwm extract` tries the original image orientation plus 180, 90, and 270 degree rotations. Only the geometric mode finds arbitrary crops and rotations.
 
 ### Optional local AI test
 
@@ -144,7 +167,7 @@ Before embedding, payload bytes are framed as:
 - keyed BLAKE3 MAC truncated to 128 bits
 - payload bytes
 
-Both modes use the same authenticated frame. Extraction recovers the frame, removes whitening, then checks the header and MAC before returning data.
+The original and resilient modes use the same authenticated frame. The geometric mode has a compact frame with zero padding to 8, 12, 16, 20 or 24 bytes and a keyed BLAKE3 tag of 32 bits. It has no header. Extraction recovers the frame, removes whitening, then checks the header and MAC before returning data.
 
 ## Robustness Profile
 
@@ -178,6 +201,6 @@ The resilient carrier uses a 72 × 72 grid in relative coordinates. It spreads c
 
 ## Limits
 
-Localized inpainting and whole-image regeneration have different effects. Regeneration can change the signal in every cell. Cropping, padding, rotation, strong blur, clipping and heavy compression can also prevent recovery. A failed extraction does not establish that the original was unmarked.
+Localized inpainting and whole-image regeneration have different effects. Regeneration can change the signal in every cell. Strong blur, clipping and heavy compression can also prevent recovery. Cropping, padding and rotation prevent recovery in the original and resilient modes. The geometric mode fails when too little of the picture remains. A failed extraction does not establish that the original was unmarked.
 
 Use the capacity function for your selected mode. Prefer a short opaque identifier if the application can resolve it on the server.

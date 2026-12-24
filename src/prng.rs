@@ -40,7 +40,7 @@ pub(crate) fn xor_keystream(data: &mut [u8], key: &[u8; 32], domain: &'static [u
 }
 
 #[derive(Clone, Debug)]
-struct Blake3Stream {
+pub(crate) struct Blake3Stream {
     key: [u8; 32],
     domain: &'static [u8],
     counter: u64,
@@ -49,7 +49,7 @@ struct Blake3Stream {
 }
 
 impl Blake3Stream {
-    fn new(key: &[u8; 32], domain: &'static [u8]) -> Self {
+    pub(crate) fn new(key: &[u8; 32], domain: &'static [u8]) -> Self {
         Self {
             key: *key,
             domain,
@@ -68,7 +68,7 @@ impl Blake3Stream {
         self.offset = 0;
     }
 
-    fn next_u8(&mut self) -> u8 {
+    pub(crate) fn next_u8(&mut self) -> u8 {
         if self.offset >= self.buffer.len() {
             self.refill();
         }
@@ -78,7 +78,7 @@ impl Blake3Stream {
         byte
     }
 
-    fn next_u64(&mut self) -> u64 {
+    pub(crate) fn next_u64(&mut self) -> u64 {
         let mut bytes = [0u8; 8];
         for byte in &mut bytes {
             *byte = self.next_u8();

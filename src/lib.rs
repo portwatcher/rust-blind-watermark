@@ -7,6 +7,7 @@ mod dct;
 mod embed;
 mod error;
 mod extract;
+pub mod geometric;
 mod haar;
 mod payload;
 mod prng;
