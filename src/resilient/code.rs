@@ -41,7 +41,7 @@ pub(super) fn decode(observations: &[f32]) -> Vec<u8> {
     let mut scores = [f32::NEG_INFINITY; STATES];
     scores[0] = 0.0;
     let mut decisions = vec![0_u64; steps];
-    for (chosen, sample) in decisions.iter_mut().zip(observations.chunks_exact(RATE)) {
+    for (chosen, sample) in decisions.iter_mut().zip(observations.as_chunks::<RATE>().0) {
         let mut next = [0.0; STATES];
         for (state, score) in next.iter_mut().enumerate() {
             // The two predecessors differ in the oldest bit. Each generator
@@ -83,7 +83,9 @@ mod tests {
         let expected = [0b111, 0b010, 0b001, 0b110, 0b111, 0b101, 0b111];
         let encoded = encode(&[0x80]);
         let response: Vec<_> = encoded
-            .chunks_exact(RATE)
+            .as_chunks::<RATE>()
+            .0
+            .iter()
             .map(|group| group.iter().fold(0, |n, &v| (n << 1) | i32::from(v > 0.0)))
             .collect();
         assert_eq!(response[..MEMORY + 1], expected);

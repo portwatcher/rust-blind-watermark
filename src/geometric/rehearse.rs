@@ -51,7 +51,7 @@ pub(super) fn compress(plane: &Plane, quality: f32) -> Plane {
                 std::array::from_fn(|x| plane.data[row + (bx + x).min(plane.w - 1)] - 128.0)
             });
             let mut c = product(&product(&basis, &block), &turned);
-            for (row, steps) in c.iter_mut().zip(steps.chunks_exact(8)) {
+            for (row, steps) in c.iter_mut().zip(steps.as_chunks::<8>().0) {
                 row.iter_mut()
                     .zip(steps)
                     .for_each(|(v, s)| *v = (*v / s).round() * s);

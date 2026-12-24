@@ -50,7 +50,9 @@ pub(super) fn embed(
         let signed: Vec<f32> = data.iter().zip(&coded).map(|(a, c)| a * c).collect();
         let field = carrier.field(&signed, pilot, &band);
         let part = field
-            .chunks_exact(SIZE)
+            .as_chunks::<SIZE>()
+            .0
+            .iter()
             .take(ch)
             .flat_map(|r| &r[..cw])
             .copied()

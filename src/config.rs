@@ -72,7 +72,7 @@ impl WatermarkKey {
         }
 
         let mut bytes = [0u8; 32];
-        for (index, chunk) in hex.as_bytes().chunks_exact(2).enumerate() {
+        for (index, chunk) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             let hi = decode_hex_nibble(chunk[0])?;
             let lo = decode_hex_nibble(chunk[1])?;
             bytes[index] = (hi << 4) | lo;
